@@ -4,8 +4,16 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
-import android.bluetooth.*
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothHidDevice
+import android.bluetooth.BluetoothHidDeviceAppSdpSettings
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
@@ -20,12 +28,22 @@ import java.util.concurrent.Executors
 class MainActivity : Activity() {
 
     // HID keyboard usage IDs. Alternative: 0x4F = Right Arrow, 0x50 = Left Arrow
-    private val NEXT = 0x4E  // Page Down
-    private val PREV = 0x4B  // Page Up
+    private val NEXT = 0x4F  // Page Down
+    private val PREV = 0x50  // Page Up
 
     // Edit these once you see your keys' names on screen
-    private val nextKeys = setOf(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_VOLUME_DOWN)
-    private val prevKeys = setOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_VOLUME_UP)
+    private val nextKeys =
+        setOf(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_VOLUME_DOWN)
+    private val prevKeys =
+        setOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_VOLUME_UP)
+
+    // Android keycode -> HID usage ID (letters: a=0x04 ... z=0x1D)
+    private val keyMap = mapOf(
+        KeyEvent.KEYCODE_J to 0x0D,
+        KeyEvent.KEYCODE_D to 0x07,
+        KeyEvent.KEYCODE_T to 0x17,
+        KeyEvent.KEYCODE_B to 0x05,
+    )
 
     // Standard 8-byte boot keyboard report, no report ID
     private val descriptor = intArrayOf(
@@ -42,10 +60,31 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var lastKey: TextView
 
+    private val KINDLE_MAC = "10:09:F9:E3:0F:4E"
+
+    private fun pairKindle() {
+        val d = adapter.getRemoteDevice(KINDLE_MAC)
+        if (d.bondState == BluetoothDevice.BOND_BONDED) {
+            hid?.connect(d); ui("bonded, connecting")
+        } else ui("createBond: ${d.createBond()}")
+    }
+
+    private val bondReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            val d = i.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE) ?: return
+            val s = i.getIntExtra(
+                BluetoothDevice.EXTRA_BOND_STATE,
+                -1
+            )  // 10 none, 11 bonding, 12 bonded
+            ui("bond ${d.address}: $s")
+            if (s == BluetoothDevice.BOND_BONDED && d.address == KINDLE_MAC) hid?.connect(d)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.attributes = window.attributes.also { it.screenBrightness = 0.01f }
+//        window.attributes = window.attributes.also { it.screenBrightness = 0.01f }
 
         status = TextView(this).apply { text = "Starting..."; setTextColor(Color.GRAY) }
         lastKey = TextView(this).apply { text = "Last key: -"; setTextColor(Color.GRAY) }
@@ -58,20 +97,30 @@ class MainActivity : Activity() {
             setPadding(24, 24, 24, 24)
             addView(status); addView(lastKey)
             addView(btn("Make discoverable") {
-                startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
-                    .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120))
+                startActivity(
+                    Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
+                        .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120)
+                )
             })
             addView(btn("Connect...") { pickDevice() })
+            addView(btn("Pair Kindle") { pairKindle() })
             addView(btn("Next") { press(NEXT) })
             addView(btn("Prev") { press(PREV) })
         })
 
-        val perms = arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE)
+        registerReceiver(bondReceiver, IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED))
+
+        val perms =
+            arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE)
         if (perms.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) setupBluetooth()
         else requestPermissions(perms, 1)
     }
 
-    override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
+    override fun onRequestPermissionsResult(
+        code: Int,
+        perms: Array<out String>,
+        results: IntArray
+    ) {
         if (results.isNotEmpty() && results.all { it == PackageManager.PERMISSION_GRANTED }) setupBluetooth()
         else ui("Bluetooth permissions denied")
     }
@@ -87,6 +136,7 @@ class MainActivity : Activity() {
                 val sdp = BluetoothHidDeviceAppSdpSettings(
                     "Page Remote", "Page turner", "DIY",
                     BluetoothHidDevice.SUBCLASS1_KEYBOARD, descriptor)
+                h.unregisterApp()
                 val ok = h.registerApp(sdp, null, null, Executors.newSingleThreadExecutor(), callback)
                 ui("registerApp called: $ok")
             }
@@ -98,6 +148,7 @@ class MainActivity : Activity() {
         override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, registered: Boolean) {
             ui("HID registered: $registered")
         }
+
         override fun onConnectionStateChanged(device: BluetoothDevice, state: Int) {
             if (state == BluetoothProfile.STATE_CONNECTED) host = device
             else if (device == host) host = null
@@ -113,7 +164,8 @@ class MainActivity : Activity() {
     private fun pickDevice() {
         val devs = adapter.bondedDevices.toList()
         AlertDialog.Builder(this)
-            .setItems(devs.map { it.name ?: it.address }.toTypedArray()) { _, i -> hid?.connect(devs[i]) }
+            .setItems(devs.map { it.name ?: it.address }
+                .toTypedArray()) { _, i -> hid?.connect(devs[i]) }
             .show()
     }
 
@@ -126,6 +178,10 @@ class MainActivity : Activity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         lastKey.text = "Last key: ${KeyEvent.keyCodeToString(keyCode)} (scan ${event.scanCode})"
+        keyMap[keyCode]?.let {
+            if (event.repeatCount == 0) press(it)
+            return true
+        }
         if (event.repeatCount == 0) {
             if (keyCode in nextKeys) press(NEXT) else if (keyCode in prevKeys) press(PREV)
         }
@@ -133,5 +189,16 @@ class MainActivity : Activity() {
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
-        keyCode in nextKeys || keyCode in prevKeys || super.onKeyUp(keyCode, event)
+        keyCode in keyMap || keyCode in nextKeys || keyCode in prevKeys || super.onKeyUp(keyCode, event)
+
+    override fun onDestroy() {
+        unregisterReceiver(bondReceiver)
+        hid?.unregisterApp()
+        hid?.let { h ->
+            h.connectedDevices.forEach { h.disconnect(it) }
+            h.unregisterApp()
+        }
+        hid?.let { adapter.closeProfileProxy(BluetoothProfile.HID_DEVICE, it) }
+        super.onDestroy()
+    }
 }
