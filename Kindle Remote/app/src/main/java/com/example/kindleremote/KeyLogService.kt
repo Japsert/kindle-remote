@@ -189,16 +189,16 @@ private class KeypadView(context: Context) : View(context) {
         "QW !", "ER", "TY ☼+", "UI", "OP",
         "AS ?", "DF ←", "GH", "JK →", "L",
         "ZX", "CV ☾", "BN ☼−", "M bar", "⌫",
-        "▲▼ ←→", "sym", "space", "aA", "↵",
+        "▲▼", "sym", "space", "aA", "↵",
     )
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private fun gray(v: Int) = Color.rgb(v, v, v)
 
     override fun onDraw(c: Canvas) {
-        val side = min(width, height) - 24f
+        val side = min(width, height).toFloat()
         val cell = side / 5
         val left = (width - side) / 2
-        val top = height - side - 12f  // at the bottom, next to the real keys
+        val top = height - side  // at the bottom, next to the real keys
         c.clipPath(Path().apply {
             addRoundRect(left, top, left + side, top + side, cell * .6f, cell * .6f, Path.Direction.CW)
         })
@@ -249,8 +249,11 @@ class MainActivity : Activity() {
         in KEYCODE_A..KEYCODE_Z -> 0x04 + k - KEYCODE_A
         in KEYCODE_1..KEYCODE_9 -> 0x1E + k - KEYCODE_1
         KEYCODE_0 -> 0x27
-        KEYCODE_DPAD_RIGHT, KEYCODE_DPAD_DOWN, KEYCODE_VOLUME_DOWN -> NEXT
-        KEYCODE_DPAD_LEFT, KEYCODE_DPAD_UP, KEYCODE_VOLUME_UP -> PREV
+        KEYCODE_DPAD_RIGHT -> NEXT
+        KEYCODE_DPAD_LEFT -> PREV
+        // Up/down key: free like SYM, sends its own codes so it can be remapped
+        KEYCODE_DPAD_UP, KEYCODE_VOLUME_UP -> 0x3F       // F6 = 64
+        KEYCODE_DPAD_DOWN, KEYCODE_VOLUME_DOWN -> 0x40   // F7 = 65
         KEYCODE_ENTER -> 0x28                             // Kindle 28
         KEYCODE_DEL -> 0x2A                               // 14
         KEYCODE_SPACE -> 0x2C                             // 57
