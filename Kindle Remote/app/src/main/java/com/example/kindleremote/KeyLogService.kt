@@ -1,4 +1,4 @@
-package com.example.keytest
+package com.example.kindleremote
 
 import android.Manifest
 import android.annotation.SuppressLint

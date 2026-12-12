@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Kindle Remote</string>
+    <string name="service_desc">Allows for turning pages, adjusting brightness etc. from the Sidephone</string>
+</resources>

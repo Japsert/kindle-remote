@@ -1,4 +1,0 @@
-<resources>
-    <string name="app_name">KeyTest</string>
-    <string name="service_desc">Logs key presses for a test</string>
-</resources>

@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "KeyTest"
+rootProject.name = "Kindle Remote"
 include(":app")

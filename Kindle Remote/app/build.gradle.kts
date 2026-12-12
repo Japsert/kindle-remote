@@ -3,13 +3,13 @@ plugins {
 }
 
 android {
-    namespace = "com.example.keytest"
+    namespace = "com.example.kindleremote"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "com.example.keytest"
+        applicationId = "com.example.kindleremote"
         minSdk = 31
         targetSdk = 37
         versionCode = 1

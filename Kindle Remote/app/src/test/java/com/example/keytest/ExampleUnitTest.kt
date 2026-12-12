@@ -1,4 +1,4 @@
-package com.example.keytest
+package com.example.kindleremote
 
 import org.junit.Test
 
